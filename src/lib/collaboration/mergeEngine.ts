@@ -272,8 +272,8 @@ export function mergeOperations(base: Block[], baseClock: number, arrivals: Oper
           const L = r.text.length;
           if (r.offset <= offset) offset += L;
           else if (op.type === "delete_text" && r.offset < offset + length) {
-            // insert landed inside our delete range: keep it, split by skipping it
-            length += 0;
+            // insert landed inside our delete range: keep inserted text, truncate delete at the insert point
+            length = r.offset - offset;
             overlap = true;
           }
         } else if (r.op.type === "delete_text" && r.offset !== undefined && r.length !== undefined) {
@@ -293,10 +293,10 @@ export function mergeOperations(base: Block[], baseClock: number, arrivals: Oper
               /* no shift */
             } else {
               overlap = true;
-              const ns = Math.min(s, ds);
-              const remaining = Math.max(0, s - ds < 0 ? ds - s : 0) + Math.max(0, e - de);
-              offset = ns;
-              length = remaining;
+              const left = Math.max(0, Math.min(e, ds) - s);
+              const right = Math.max(0, e - Math.max(s, de));
+              offset = Math.min(s, ds);
+              length = left + right;
             }
           }
         } else if (r.op.type === "update_block") {
