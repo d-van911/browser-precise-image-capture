@@ -45,7 +45,7 @@ export const mergeScenarios: MergeScenario[] = [
     clients: ["A", "B"],
     ops: [
       op({ id: "A:11", clientId: "A", lamport: 11, baseVersion: 10, target: "b2", type: "insert_text", payload: { offset: 0, text: "Today, " } }),
-      op({ id: "B:11", clientId: "B", lamport: 11, baseVersion: 10, target: "b2", type: "insert_text", payload: { offset: 22, text: " deterministically" } }),
+      op({ id: "B:11", clientId: "B", lamport: 11, baseVersion: 10, target: "b2", type: "insert_text", payload: { offset: 16, text: " deterministically" } }),
     ],
     arrival: ["B:11", "A:11"],
   },
