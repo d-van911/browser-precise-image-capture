@@ -1,0 +1,374 @@
+{
+ "authors": [
+  {
+   "id": "u1",
+   "name": "Maya Lindqvist",
+   "handle": "@mayabuilds",
+   "bio": "Staff engineer \u00b7 distributed systems"
+  },
+  {
+   "id": "u2",
+   "name": "Tom\u00e1s Herrera",
+   "handle": "@tomasdesigns",
+   "bio": "Product designer at a dev-tools startup"
+  },
+  {
+   "id": "u3",
+   "name": "Priya Raman",
+   "handle": "@priyateaches",
+   "bio": "CS lecturer \u00b7 algorithms & pedagogy"
+  },
+  {
+   "id": "u4",
+   "name": "Jonah Okafor",
+   "handle": "@jonahships",
+   "bio": "Indie hacker \u00b7 productivity tooling"
+  },
+  {
+   "id": "u5",
+   "name": "Lena Vogel",
+   "handle": "@lenacodes",
+   "bio": "Frontend engineer \u00b7 React & accessibility"
+  },
+  {
+   "id": "u6",
+   "name": "Sami Haddad",
+   "handle": "@samithinks",
+   "bio": "Researcher \u00b7 human-computer interaction"
+  },
+  {
+   "id": "u7",
+   "name": "Grace Chen",
+   "handle": "@gracewrites",
+   "bio": "Technical writer \u00b7 docs systems"
+  },
+  {
+   "id": "u8",
+   "name": "Arjun Mehta",
+   "handle": "@arjunml",
+   "bio": "Data engineer \u00b7 ranking & search"
+  }
+ ],
+ "posts": [
+  {
+   "id": "p01",
+   "authorId": "u1",
+   "topic": "programming",
+   "text": "Lamport clocks are the most underrated idea in distributed systems. One integer per node and suddenly you can agree on an order without agreeing on time.",
+   "ageHours": 2,
+   "likes": 412,
+   "comments": 38,
+   "shares": 51
+  },
+  {
+   "id": "p02",
+   "authorId": "u2",
+   "topic": "design",
+   "text": "Hot take: a good empty state is the first onboarding screen most people actually read. Treat it like one.",
+   "ageHours": 5,
+   "likes": 230,
+   "comments": 19,
+   "shares": 12
+  },
+  {
+   "id": "p03",
+   "authorId": "u3",
+   "topic": "education",
+   "text": "Taught operational transformation today with two students editing the same sentence on paper. Best 'aha' moment of the semester.",
+   "ageHours": 9,
+   "likes": 318,
+   "comments": 44,
+   "shares": 27
+  },
+  {
+   "id": "p04",
+   "authorId": "u4",
+   "topic": "productivity",
+   "text": "I stopped using a todo app and started writing a single 'next action' at the top of each document. Shipped more in a week than the previous month.",
+   "ageHours": 14,
+   "likes": 890,
+   "comments": 120,
+   "shares": 64
+  },
+  {
+   "id": "p05",
+   "authorId": "u5",
+   "topic": "programming",
+   "text": "Reminder: contentEditable plus React needs you to stop React from re-rendering the node you are typing into. Compare innerHTML before you write it.",
+   "ageHours": 3,
+   "likes": 156,
+   "comments": 22,
+   "shares": 9
+  },
+  {
+   "id": "p06",
+   "authorId": "u6",
+   "topic": "technology",
+   "text": "Presence indicators change behaviour. In our study, people edited more cautiously once they saw a coloured cursor next to their paragraph.",
+   "ageHours": 20,
+   "likes": 505,
+   "comments": 61,
+   "shares": 40
+  },
+  {
+   "id": "p07",
+   "authorId": "u7",
+   "topic": "productivity",
+   "text": "Docs are a product. Version history, comments and suggestions are not features \u2014 they are the workflow.",
+   "ageHours": 30,
+   "likes": 211,
+   "comments": 14,
+   "shares": 10
+  },
+  {
+   "id": "p08",
+   "authorId": "u8",
+   "topic": "technology",
+   "text": "Recommendation tip: log-scale your engagement counts. Otherwise one viral post becomes the entire feed.",
+   "ageHours": 4,
+   "likes": 674,
+   "comments": 58,
+   "shares": 88
+  },
+  {
+   "id": "p09",
+   "authorId": "u1",
+   "topic": "technology",
+   "text": "CRDTs vs OT is the wrong debate for most teams. Pick a deterministic merge you can explain in one paragraph and test it with permuted delivery.",
+   "ageHours": 26,
+   "likes": 733,
+   "comments": 97,
+   "shares": 71
+  },
+  {
+   "id": "p10",
+   "authorId": "u2",
+   "topic": "design",
+   "text": "Spent the morning removing gradients from our app. Contrast went up, complaints went down.",
+   "ageHours": 7,
+   "likes": 189,
+   "comments": 11,
+   "shares": 6
+  },
+  {
+   "id": "p11",
+   "authorId": "u3",
+   "topic": "education",
+   "text": "Students understand exponential decay instantly when you frame it as 'how stale is this post'. Half-life of 24 hours, done.",
+   "ageHours": 11,
+   "likes": 264,
+   "comments": 31,
+   "shares": 18
+  },
+  {
+   "id": "p12",
+   "authorId": "u4",
+   "topic": "programming",
+   "text": "Your localStorage schema needs a version number. Future you will thank present you on migration day.",
+   "ageHours": 40,
+   "likes": 342,
+   "comments": 26,
+   "shares": 30
+  },
+  {
+   "id": "p13",
+   "authorId": "u5",
+   "topic": "design",
+   "text": "Focus rings are not ugly. Invisible focus is broken.",
+   "ageHours": 1,
+   "likes": 98,
+   "comments": 7,
+   "shares": 5
+  },
+  {
+   "id": "p14",
+   "authorId": "u6",
+   "topic": "education",
+   "text": "Peer review in writing classes improved when we switched from comments-at-the-end to inline suggestions.",
+   "ageHours": 52,
+   "likes": 145,
+   "comments": 17,
+   "shares": 8
+  },
+  {
+   "id": "p15",
+   "authorId": "u7",
+   "topic": "programming",
+   "text": "Writing an algorithm doc before the code forced me to name the tie-breaker. Turns out we had three different ones.",
+   "ageHours": 16,
+   "likes": 287,
+   "comments": 33,
+   "shares": 21
+  },
+  {
+   "id": "p16",
+   "authorId": "u8",
+   "topic": "programming",
+   "text": "Stable sorting matters for feeds. If two posts tie, sort by id. Users notice when items jump around for no reason.",
+   "ageHours": 8,
+   "likes": 401,
+   "comments": 45,
+   "shares": 36
+  },
+  {
+   "id": "p17",
+   "authorId": "u1",
+   "topic": "productivity",
+   "text": "Async collaboration rule: leave the document in a state someone else can pick up without asking you anything.",
+   "ageHours": 60,
+   "likes": 512,
+   "comments": 40,
+   "shares": 44
+  },
+  {
+   "id": "p18",
+   "authorId": "u2",
+   "topic": "technology",
+   "text": "Framer Motion's layout animations make re-ranking feel understandable instead of chaotic.",
+   "ageHours": 18,
+   "likes": 176,
+   "comments": 15,
+   "shares": 11
+  },
+  {
+   "id": "p19",
+   "authorId": "u3",
+   "topic": "technology",
+   "text": "Showing students why an item was recommended reduced 'the algorithm is rigged' complaints to almost zero.",
+   "ageHours": 22,
+   "likes": 388,
+   "comments": 52,
+   "shares": 29
+  },
+  {
+   "id": "p20",
+   "authorId": "u4",
+   "topic": "design",
+   "text": "Linear-style keyboard shortcuts are now table stakes for productivity tools.",
+   "ageHours": 34,
+   "likes": 221,
+   "comments": 28,
+   "shares": 13
+  },
+  {
+   "id": "p21",
+   "authorId": "u5",
+   "topic": "education",
+   "text": "Built a tiny demo where two fake users fight over one paragraph. It explains conflict resolution better than any slide deck.",
+   "ageHours": 6,
+   "likes": 276,
+   "comments": 24,
+   "shares": 19
+  },
+  {
+   "id": "p22",
+   "authorId": "u6",
+   "topic": "productivity",
+   "text": "Notifications should batch by document, not by event. Ten pings for one review is noise.",
+   "ageHours": 44,
+   "likes": 190,
+   "comments": 21,
+   "shares": 15
+  },
+  {
+   "id": "p23",
+   "authorId": "u7",
+   "topic": "design",
+   "text": "Typography hierarchy is 80% of a document editor's perceived quality.",
+   "ageHours": 12,
+   "likes": 163,
+   "comments": 9,
+   "shares": 7
+  },
+  {
+   "id": "p24",
+   "authorId": "u8",
+   "topic": "education",
+   "text": "Teaching ranking: start with a weighted sum, add normalisation, then talk about tie-breaking. Models can come later.",
+   "ageHours": 28,
+   "likes": 301,
+   "comments": 35,
+   "shares": 24
+  },
+  {
+   "id": "p25",
+   "authorId": "u1",
+   "topic": "programming",
+   "text": "Tombstones feel wasteful until a late operation arrives for a deleted block. Then they feel like insurance.",
+   "ageHours": 10,
+   "likes": 355,
+   "comments": 41,
+   "shares": 32
+  },
+  {
+   "id": "p26",
+   "authorId": "u2",
+   "topic": "productivity",
+   "text": "Weekly ritual: archive every doc you have not opened in 30 days. Your sidebar is a to-do list whether you like it or not.",
+   "ageHours": 70,
+   "likes": 240,
+   "comments": 18,
+   "shares": 22
+  },
+  {
+   "id": "p27",
+   "authorId": "u3",
+   "topic": "programming",
+   "text": "Exercise for students: deliver the same op twice. If your state changes, your merge is not idempotent.",
+   "ageHours": 15,
+   "likes": 198,
+   "comments": 27,
+   "shares": 14
+  },
+  {
+   "id": "p28",
+   "authorId": "u4",
+   "topic": "technology",
+   "text": "Local-first apps feel instant because they are. Network is an optimisation, not a dependency.",
+   "ageHours": 3,
+   "likes": 560,
+   "comments": 66,
+   "shares": 59
+  },
+  {
+   "id": "p29",
+   "authorId": "u5",
+   "topic": "technology",
+   "text": "Reduced-motion support is a single media query. There is no excuse.",
+   "ageHours": 48,
+   "likes": 134,
+   "comments": 12,
+   "shares": 9
+  },
+  {
+   "id": "p30",
+   "authorId": "u6",
+   "topic": "design",
+   "text": "Avatar stacks: show three, then '+N'. More than that is decoration.",
+   "ageHours": 19,
+   "likes": 121,
+   "comments": 8,
+   "shares": 4
+  },
+  {
+   "id": "p31",
+   "authorId": "u7",
+   "topic": "education",
+   "text": "Good docs answer 'why' before 'how'. Same for teaching.",
+   "ageHours": 36,
+   "likes": 207,
+   "comments": 16,
+   "shares": 12
+  },
+  {
+   "id": "p32",
+   "authorId": "u8",
+   "topic": "productivity",
+   "text": "Measure your feed by time-to-useful-post, not time-on-site.",
+   "ageHours": 24,
+   "likes": 248,
+   "comments": 30,
+   "shares": 20
+  }
+ ]
+}
