@@ -32,6 +32,7 @@ export interface DocumentModel {
   favorite: boolean;
   trashed: boolean;
   sharedBy?: string;
+  workspace: string;
   createdAt: number;
   updatedAt: number;
   lastOpenedAt?: number;
