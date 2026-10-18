@@ -8,3 +8,7 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+## Application architecture
+- Keep this educational demo browser-local using the existing Zustand store and persistence helpers; collaborators are simulations, not remote sessions.
+- Use a shared workspace shell and focused feature components, with a distinct TanStack content route for each main navigation destination.
