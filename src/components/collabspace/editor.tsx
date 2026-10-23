@@ -9,7 +9,7 @@ import { Avatar } from './workspace';
 import { ReviewPanel, type Panel } from './review-panel';
 function TextBlock({block,docId,onFocus,suggesting}:{block:Block;docId:string;onFocus:()=>void;suggesting:boolean}) {
  const ref=useRef<HTMLElement>(null);const s=useStore();
- useEffect(()=>{if(ref.current&&ref.current.innerHTML!==block.text&&document.activeElement!==ref.current)ref.current.innerHTML=block.text},[block.text]);
+ useEffect(()=>{if(ref.current&&ref.current.innerHTML!==block.text&&document.activeElement!==ref.current)ref.current.innerHTML=block.text},[block.text,block.type]);
  const tag=block.type==='h1'?'h1':block.type==='h2'?'h2':block.type==='h3'?'h3':block.type==='quote'?'blockquote':block.type==='code'?'pre':'div';
  const Tag=tag;
  return <Tag ref={ref as never} contentEditable suppressContentEditableWarning role="textbox" aria-label={`${block.type} block`} onFocus={onFocus} onBlur={e=>{if(suggesting&&e.currentTarget.innerHTML!==block.text){s.addSuggestion({docId,blockId:block.id,kind:'replace',original:block.text,proposed:e.currentTarget.innerHTML,author:'You'});e.currentTarget.innerHTML=block.text}}} onInput={e=>{if(!suggesting){s.updateBlock(docId,block.id,{text:e.currentTarget.innerHTML});scheduleEditSnapshot(docId)}}} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&block.type!=='code'){e.preventDefault();const id=s.insertBlock(docId,block.id,block.type==='bullet'||block.type==='numbered'||block.type==='check'?block.type:'p');setTimeout(()=>document.getElementById(id)?.querySelector<HTMLElement>('[contenteditable]')?.focus(),0)}}}/>

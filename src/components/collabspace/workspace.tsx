@@ -7,7 +7,7 @@ import { useStore, startPersistence } from '@/lib/store';
 export function Avatar({name, index=0}: {name:string; index?:number}) { return <span className={`avatar-tone-${index%4} inline-flex size-8 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold ring-2 ring-background`}>{name.split(' ').map(x=>x[0]).slice(0,2).join('')}</span> }
 export function Workspace({children}: {children:ReactNode}) {
  const s=useStore(); const location=useLocation(); const navigate=useNavigate(); const [menu,setMenu]=useState(false); const [search,setSearch]=useState('');
- useEffect(()=>{s.hydrate(); return startPersistence()},[]);
+ useEffect(()=>{if(!useStore.getState().hydrated)s.hydrate(); return startPersistence()},[]);
  useEffect(()=>{document.documentElement.classList.toggle('dark',s.theme==='dark')},[s.theme]);
  const nav=[{to:'/' as const,label:'Documents',icon:FileText},{to:'/merge' as const,label:'Merge visualizer',icon:GitMerge},{to:'/recommendations' as const,label:'Recommendation studio',icon:Compass}];
  const makeDoc=()=>{const id=s.createDoc();navigate({to:'/',search:{doc:id}});setMenu(false)};
