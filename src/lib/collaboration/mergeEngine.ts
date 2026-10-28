@@ -32,6 +32,7 @@ import {
   describeOp,
   insertIntoHtml,
   stripHtml,
+  validateOperation,
   type Operation,
 } from "./operations";
 
@@ -165,6 +166,14 @@ export function mergeOperations(base: Block[], baseClock: number, arrivals: Oper
   let clock = baseClock;
   for (const op of ordered) {
     clock = Math.max(clock, op.lamport);
+
+    // 0. reject malformed operations before they can touch state
+    const invalid = validateOperation(op);
+    if (invalid) {
+      emit({ kind: "skip", opId: op.id, clientId: op.clientId, target: op.target, message: `Rejected ${op.id}: ${invalid}` });
+      continue;
+    }
+
     const prior = history.get(op.target) ?? [];
     const concurrentPrior = prior.filter((r) => concurrent(op, r.op));
 
@@ -340,6 +349,10 @@ export function mergeOperations(base: Block[], baseClock: number, arrivals: Oper
     }
 
     // whole-value ops: update_block, update_format, update_cell
+    if (op.type === "update_cell" && block.type !== "table") {
+      emit({ kind: "skip", opId: op.id, clientId: op.clientId, target: op.target, message: `Cell edit rejected: ${op.target} is not a table` });
+      continue;
+    }
     applyEdit(block, op, 0);
     record(block.id, { op, before });
     emit({ kind: "apply", opId: op.id, clientId: op.clientId, target: block.id, message: `Applied ${describeOp(op)} on ${block.id}` });

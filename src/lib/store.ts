@@ -16,8 +16,13 @@ import { sampleCollaborators, CURRENT_USER } from "@/data/sampleCollaborators";
 import { mergeOperations, type MergeConflict } from "@/lib/collaboration/mergeEngine";
 import { OperationFactory, type Operation } from "@/lib/collaboration/operations";
 import { concurrentEdits, scriptedEdit } from "@/lib/collaboration/simulation";
-import { DEFAULT_WEIGHTS, type Weights } from "@/lib/recommendations/ranking";
+import { DEFAULT_WEIGHTS, redistributeWeights, type Weights } from "@/lib/recommendations/ranking";
 import { loadState, saveState, clearState, STORAGE_KEY } from "@/lib/storage/localStorage";
+import { sanitizeHtml } from "@/lib/sanitize";
+import { validateBlocks } from "@/lib/doc-io";
+import { newId } from "@/lib/store-ids";
+
+export { newId };
 
 export interface LiveMerge {
   id: string;
@@ -40,7 +45,7 @@ export interface FeedState {
   extraLikes: Record<string, number>;
 }
 
-export type SaveStatus = "saved" | "saving" | "unsaved";
+export type SaveStatus = "saved" | "saving" | "unsaved" | "error";
 
 interface PersistedState {
   docs: DocumentModel[];
@@ -59,7 +64,11 @@ interface PersistedState {
 interface Store extends PersistedState {
   hydrated: boolean;
   saveStatus: SaveStatus;
+  /** Set when the last storage write failed; the in-memory document is intact. */
+  saveError: string | null;
   simPaused: boolean;
+  /** Automatic collaborator simulation is opt-in and off by default. */
+  simAuto: boolean;
   undo: Record<string, Block[][]>;
   redo: Record<string, Block[][]>;
   lastUndoPush: Record<string, number>;
@@ -68,6 +77,7 @@ interface Store extends PersistedState {
   resetDemo: () => void;
   setTheme: (t: "light" | "dark") => void;
   setWorkspace: (w: string) => void;
+  retrySave: () => void;
 
   createDoc: () => string;
   renameDoc: (id: string, title: string) => void;
@@ -89,14 +99,18 @@ interface Store extends PersistedState {
   addComment: (docId: string, blockId: string | null, text: string) => void;
   replyComment: (threadId: string, text: string) => void;
   setCommentResolved: (threadId: string, resolved: boolean) => void;
+  editComment: (threadId: string, text: string) => boolean;
+  deleteComment: (threadId: string) => void;
 
-  addSuggestion: (s: Omit<Suggestion, "id" | "createdAt">) => void;
+  addSuggestion: (s: Omit<Suggestion, "id" | "createdAt" | "status">) => void;
   updateSuggestion: (id: string, proposed: string) => void;
-  acceptSuggestion: (id: string) => void;
+  acceptSuggestion: (id: string) => boolean;
   rejectSuggestion: (id: string) => void;
   acceptAll: (docId: string) => void;
   rejectAll: (docId: string) => void;
   simulateSuggestion: (docId: string) => void;
+
+  tableOp: (docId: string, blockId: string, action: "row-above" | "row-below" | "row-delete" | "col-left" | "col-right" | "col-delete", row: number, col: number) => boolean;
 
   setCollaborator: (id: string, patch: Partial<Collaborator>) => void;
   toggleJoin: (id: string, docId: string | null) => void;
@@ -113,12 +127,16 @@ interface Store extends PersistedState {
   toggleFollow: (authorId: string) => void;
   setInterest: (topic: string, v: number) => void;
   setWeights: (w: Weights) => void;
+  /** Single-slider change: redistributes the remaining weight between the other two. */
+  setWeight: (key: keyof Weights, v: number) => void;
+
+  importDoc: (doc: DocumentModel) => string;
+  setSimAuto: (v: boolean) => void;
+
 
   log: (docId: string | null, kind: ActivityKind, actor: string, message: string, simulated?: boolean) => void;
 }
 
-let uid = 0;
-export const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(++uid).toString(36)}`;
 
 const defaultFeed = (): FeedState => ({
   liked: [],
@@ -186,7 +204,9 @@ export const useStore = create<Store>((set, get) => {
     ...initial(0),
     hydrated: false,
     saveStatus: "saved",
+    saveError: null,
     simPaused: false,
+    simAuto: false,
     undo: {},
     redo: {},
     lastUndoPush: {},
@@ -194,7 +214,9 @@ export const useStore = create<Store>((set, get) => {
     hydrate: () => {
       const loaded = loadState(STORAGE_KEY, isPersisted);
       const base = loaded ?? initial(Date.now());
-      set({ ...base, hydrated: true, saveStatus: "saved" });
+      // Never trust persisted content blindly: validate and repair block structure.
+      const docs = base.docs.map((d) => ({ ...d, blocks: validateBlocks(d.blocks) ?? d.blocks.filter(() => false) }));
+      set({ ...base, docs, hydrated: true, saveStatus: "saved" });
     },
     resetDemo: () => {
       clearState(STORAGE_KEY);
@@ -202,6 +224,7 @@ export const useStore = create<Store>((set, get) => {
     },
     setTheme: (theme) => set({ theme, saveStatus: "unsaved" }),
     setWorkspace: (workspace) => set({ workspace, saveStatus: "unsaved" }),
+    retrySave: () => set({ saveError: null, saveStatus: "unsaved" }),
 
     log: (docId, kind, actor, message, simulated) =>
       set((s) => ({ activity: [{ id: newId("act"), docId, kind, actor, message, at: Date.now(), simulated }, ...s.activity].slice(0, 300) })),
@@ -249,18 +272,20 @@ export const useStore = create<Store>((set, get) => {
 
     updateBlock: (docId, blockId, patch, coalesce = true) => {
       pushUndo(docId, coalesce);
+      // Single choke point for block HTML: sanitize before it ever enters the model.
+      const safe = patch.text !== undefined ? { ...patch, text: sanitizeHtml(patch.text) } : patch;
       mutateDoc(docId, (d) => ({
         ...d,
         clock: d.clock + 1,
         updatedAt: Date.now(),
-        blocks: d.blocks.map((b) => (b.id === blockId ? { ...b, ...patch } : b)),
-        title: d.blocks[0]?.id === blockId && d.blocks[0].type === "h1" && patch.text !== undefined ? stripTags(patch.text) || "Untitled document" : d.title,
+        blocks: d.blocks.map((b) => (b.id === blockId ? { ...b, ...safe } : b)),
+        title: d.blocks[0]?.id === blockId && d.blocks[0].type === "h1" && safe.text !== undefined ? stripTags(safe.text) || "Untitled document" : d.title,
       }));
     },
     insertBlock: (docId, afterId, type, text = "") => {
       pushUndo(docId);
       const id = newId("b");
-      const block: Block = { id, type, text, ...(type === "table" ? { rows: [["Column 1", "Column 2"], ["", ""]] } : {}), ...(type === "check" ? { checked: false } : {}) };
+      const block: Block = { id, type, text: sanitizeHtml(text), ...(type === "table" ? { rows: [["Column 1", "Column 2"], ["", ""]] } : {}), ...(type === "check" ? { checked: false } : {}) };
       mutateDoc(docId, (d) => {
         const blocks = [...d.blocks];
         const idx = afterId ? blocks.findIndex((b) => b.id === afterId) : -1;
@@ -272,6 +297,38 @@ export const useStore = create<Store>((set, get) => {
     deleteBlock: (docId, blockId) => {
       pushUndo(docId);
       mutateDoc(docId, (d) => ({ ...d, clock: d.clock + 1, updatedAt: Date.now(), blocks: d.blocks.map((b) => (b.id === blockId ? { ...b, deleted: true } : b)) }));
+    },
+    tableOp: (docId, blockId, action, row, col) => {
+      const doc = get().docs.find((d) => d.id === docId);
+      const block = doc?.blocks.find((b) => b.id === blockId);
+      const rows = block?.rows;
+      if (!rows || !rows.length || !rows[0]?.length) return false;
+      const width = Math.max(...rows.map((r) => r.length));
+      const widthOf = (r: string[]) => (r.length < width ? [...r, ...Array(width - r.length).fill("")] : r);
+      let next: string[][] | null = null;
+      if (action === "row-above" || action === "row-below") {
+        if (row < 0 || row >= rows.length) return false;
+        next = [...rows];
+        next.splice(action === "row-above" ? row : row + 1, 0, Array(width).fill(""));
+      } else if (action === "row-delete") {
+        if (rows.length <= 1 || row < 0 || row >= rows.length) return false; // keep at least one row
+        next = rows.filter((_, i) => i !== row);
+      } else if (action === "col-left" || action === "col-right") {
+        if (col < 0 || col >= width) return false;
+        next = rows.map((r) => {
+          const w = widthOf(r);
+          const out = [...w];
+          out.splice(action === "col-left" ? col : col + 1, 0, "");
+          return out;
+        });
+      } else {
+        if (width <= 1 || col < 0 || col >= width) return false; // keep at least one column
+        next = rows.map((r) => widthOf(r).filter((_, i) => i !== col));
+      }
+      pushUndo(docId);
+      mutateDoc(docId, (d) => ({ ...d, clock: d.clock + 1, updatedAt: Date.now(), blocks: d.blocks.map((b) => (b.id === blockId ? { ...b, rows: next! } : b)) }));
+      get().log(docId, "edit", CURRENT_USER.name, `updated a table (${action.replace("row-", "row ").replace("col-", "column ")})`);
+      return true;
     },
     undoDoc: (docId) => {
       const s = get();
@@ -298,8 +355,13 @@ export const useStore = create<Store>((set, get) => {
     restoreSnapshot: (snapId) => {
       const snap = get().snapshots.find((s) => s.id === snapId);
       if (!snap) return;
+      const blocks = validateBlocks(snap.blocks);
+      if (!blocks) {
+        get().log(snap.docId, "system", "CollabSpace", `version ${snap.version} is damaged and could not be restored`);
+        return;
+      }
       pushUndo(snap.docId);
-      mutateDoc(snap.docId, (d) => ({ ...d, blocks: clone(snap.blocks), title: snap.title, clock: d.clock + 1, updatedAt: Date.now() }));
+      mutateDoc(snap.docId, (d) => ({ ...d, blocks: clone(blocks), title: snap.title, clock: d.clock + 1, updatedAt: Date.now() }));
       snapshot(snap.docId, `Restored version ${snap.version}`, "restore", CURRENT_USER.name);
       get().log(snap.docId, "restore", CURRENT_USER.name, `restored version ${snap.version}`);
     },
@@ -315,38 +377,59 @@ export const useStore = create<Store>((set, get) => {
       set((s) => ({ comments: s.comments.map((c) => (c.id === threadId ? { ...c, resolved } : c)), saveStatus: "unsaved" }));
       if (t) get().log(t.docId, "comment", CURRENT_USER.name, `${resolved ? "resolved" : "reopened"} a comment thread`);
     },
+    editComment: (threadId, text) => {
+      const t = get().comments.find((c) => c.id === threadId);
+      if (!t || t.author !== CURRENT_USER.name) return false;
+      set((s) => ({ comments: s.comments.map((c) => (c.id === threadId ? { ...c, text } : c)), saveStatus: "unsaved" }));
+      get().log(t.docId, "comment", CURRENT_USER.name, "edited their comment");
+      return true;
+    },
+    deleteComment: (threadId) => {
+      const t = get().comments.find((c) => c.id === threadId);
+      if (!t || t.author !== CURRENT_USER.name) return;
+      set((s) => ({ comments: s.comments.filter((c) => c.id !== threadId), saveStatus: "unsaved" }));
+      get().log(t.docId, "comment", CURRENT_USER.name, "deleted their comment");
+    },
 
     addSuggestion: (sg) => {
-      set((s) => ({ suggestions: [...s.suggestions, { ...sg, id: newId("sg"), createdAt: Date.now() }], saveStatus: "unsaved" }));
+      set((s) => ({ suggestions: [...s.suggestions, { ...sg, id: newId("sg"), createdAt: Date.now(), status: "pending" }], saveStatus: "unsaved" }));
       get().log(sg.docId, "suggestion", sg.author, `suggested ${sg.kind === "replace" ? "an edit" : sg.kind === "insert" ? "a new block" : "a deletion"}`, sg.author !== CURRENT_USER.name);
     },
-    updateSuggestion: (id, proposed) => set((s) => ({ suggestions: s.suggestions.map((x) => (x.id === id ? { ...x, proposed } : x)), saveStatus: "unsaved" })),
+    updateSuggestion: (id, proposed) => set((s) => ({ suggestions: s.suggestions.map((x) => (x.id === id && (!x.status || x.status === "pending") ? { ...x, proposed } : x)), saveStatus: "unsaved" })),
     acceptSuggestion: (id) => {
       const sg = get().suggestions.find((x) => x.id === id);
-      if (!sg) return;
-      pushUndo(sg.docId);
-      mutateDoc(sg.docId, (d) => {
-        let blocks = d.blocks;
-        if (sg.kind === "replace") blocks = blocks.map((b) => (b.id === sg.blockId ? { ...b, text: sg.proposed } : b));
-        if (sg.kind === "delete") blocks = blocks.map((b) => (b.id === sg.blockId ? { ...b, deleted: true } : b));
-        if (sg.kind === "insert") {
-          blocks = [...blocks];
-          const idx = sg.afterId ? blocks.findIndex((b) => b.id === sg.afterId) : -1;
-          blocks.splice(idx + 1, 0, { id: sg.blockId, type: sg.proposedType ?? "p", text: sg.proposed });
-        }
-        return { ...d, blocks, clock: d.clock + 1, updatedAt: Date.now() };
-      });
-      set((s) => ({ suggestions: s.suggestions.filter((x) => x.id !== id) }));
+      // Guard against duplicate acceptance: a decided suggestion can never apply again.
+      if (!sg || (sg.status && sg.status !== "pending")) return false;
+      const doc = get().docs.find((d) => d.id === sg.docId);
+      if (!doc) return false;
+      const f = new OperationFactory("me", doc.clock);
+      const ops: Operation[] = [];
+      if (sg.kind === "replace") {
+        if (!doc.blocks.some((b) => b.id === sg.blockId)) return false;
+        ops.push(f.updateBlock(sg.blockId, sg.proposed));
+      } else if (sg.kind === "delete") {
+        if (!doc.blocks.some((b) => b.id === sg.blockId)) return false;
+        ops.push(f.deleteBlock(sg.blockId));
+      } else {
+        const newIdB = doc.blocks.some((b) => b.id === sg.blockId) ? newId("b") : sg.blockId;
+        ops.push(f.insertBlock(sg.afterId ?? null, { id: newIdB, type: sg.proposedType ?? "p", text: sg.proposed }));
+      }
+      // Route through the merge engine so operation history, versions and activity stay consistent.
+      const lm = get().applyRemoteOps(sg.docId, ops, `Accepted suggestion from ${sg.author}`, false);
+      if (!lm) return false;
+      set((s) => ({ suggestions: s.suggestions.map((x) => (x.id === id ? { ...x, status: "accepted", decidedAt: Date.now(), decidedBy: CURRENT_USER.name } : x)) }));
       snapshot(sg.docId, `Accepted suggestion from ${sg.author}`, "suggestion", CURRENT_USER.name);
       get().log(sg.docId, "suggestion", CURRENT_USER.name, `accepted ${sg.author}'s suggestion`);
+      return true;
     },
     rejectSuggestion: (id) => {
       const sg = get().suggestions.find((x) => x.id === id);
-      set((s) => ({ suggestions: s.suggestions.filter((x) => x.id !== id), saveStatus: "unsaved" }));
-      if (sg) get().log(sg.docId, "suggestion", CURRENT_USER.name, `rejected ${sg.author}'s suggestion`);
+      if (!sg || (sg.status && sg.status !== "pending")) return;
+      set((s) => ({ suggestions: s.suggestions.map((x) => (x.id === id ? { ...x, status: "rejected", decidedAt: Date.now(), decidedBy: CURRENT_USER.name } : x)), saveStatus: "unsaved" }));
+      get().log(sg.docId, "suggestion", CURRENT_USER.name, `rejected ${sg.author}'s suggestion`);
     },
-    acceptAll: (docId) => get().suggestions.filter((s) => s.docId === docId).forEach((s) => get().acceptSuggestion(s.id)),
-    rejectAll: (docId) => get().suggestions.filter((s) => s.docId === docId).forEach((s) => get().rejectSuggestion(s.id)),
+    acceptAll: (docId) => get().suggestions.filter((s) => s.docId === docId && (!s.status || s.status === "pending")).forEach((s) => get().acceptSuggestion(s.id)),
+    rejectAll: (docId) => get().suggestions.filter((s) => s.docId === docId && (!s.status || s.status === "pending")).forEach((s) => get().rejectSuggestion(s.id)),
     simulateSuggestion: (docId) => {
       const s = get();
       const doc = s.docs.find((d) => d.id === docId);
@@ -436,6 +519,15 @@ export const useStore = create<Store>((set, get) => {
     toggleFollow: (authorId) => set((s) => ({ feed: { ...s.feed, following: toggle(s.feed.following, authorId) }, saveStatus: "unsaved" })),
     setInterest: (topic, v) => set((s) => ({ feed: { ...s.feed, interests: { ...s.feed.interests, [topic]: v } }, saveStatus: "unsaved" })),
     setWeights: (weights) => set((s) => ({ feed: { ...s.feed, weights }, saveStatus: "unsaved" })),
+    setWeight: (key, v) => set((s) => ({ feed: { ...s.feed, weights: redistributeWeights(s.feed.weights, key, v) }, saveStatus: "unsaved" })),
+
+    importDoc: (doc) => {
+      set((s) => ({ docs: [doc, ...s.docs], saveStatus: "unsaved" }));
+      snapshot(doc.id, "Imported document", "manual", CURRENT_USER.name);
+      get().log(doc.id, "edit", CURRENT_USER.name, `imported "${doc.title}" from a JSON file`);
+      return doc.id;
+    },
+    setSimAuto: (simAuto) => set({ simAuto, simPaused: simAuto ? get().simPaused : false }),
   };
 });
 
@@ -455,28 +547,60 @@ function opVerb(op: Operation) {
   }
 }
 
-/** Persistence: debounced write of persisted slices; drives the save indicator. */
+/** Persistence: debounced write of persisted slices; drives the save indicator honestly. */
 let timer: ReturnType<typeof setTimeout> | null = null;
 let autoSnapTimer: ReturnType<typeof setTimeout> | null = null;
+
+function performSave() {
+  useStore.setState({ saveStatus: "saving" });
+  const st = useStore.getState();
+  const data: PersistedState = {
+    docs: st.docs, comments: st.comments, suggestions: st.suggestions, snapshots: st.snapshots, activity: st.activity,
+    collaborators: st.collaborators, liveMerges: st.liveMerges, feed: st.feed, workspace: st.workspace, theme: st.theme, simStep: st.simStep,
+  };
+  const ok = saveState(STORAGE_KEY, data);
+  if (ok) {
+    setTimeout(() => {
+      if (useStore.getState().saveStatus === "saving") useStore.setState({ saveStatus: "saved" });
+    }, 250);
+  } else {
+    // Never report success after a failed write. In-memory content is untouched.
+    useStore.setState({ saveStatus: "error", saveError: "Saving to this browser failed — storage may be full or blocked. Your edits are still here." });
+  }
+}
+
+/** Write immediately if a debounced save is still pending (navigation / tab close). */
+function flushPendingSave() {
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+  if (useStore.getState().saveStatus === "unsaved") performSave();
+}
+
 export function startPersistence() {
-  return useStore.subscribe((s, prev) => {
+  const onPageHide = () => flushPendingSave();
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") flushPendingSave();
+  };
+  window.addEventListener("pagehide", onPageHide);
+  document.addEventListener("visibilitychange", onVisibility);
+  const unsubscribe = useStore.subscribe((s) => {
     if (!s.hydrated) return;
-    if (s.saveStatus === "unsaved" && prev.saveStatus !== "unsaved") {
-      // ok
-    }
     if (s.saveStatus !== "unsaved") return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
-      useStore.setState({ saveStatus: "saving" });
-      const st = useStore.getState();
-      const data: PersistedState = {
-        docs: st.docs, comments: st.comments, suggestions: st.suggestions, snapshots: st.snapshots, activity: st.activity,
-        collaborators: st.collaborators, liveMerges: st.liveMerges, feed: st.feed, workspace: st.workspace, theme: st.theme, simStep: st.simStep,
-      };
-      saveState(STORAGE_KEY, data);
-      setTimeout(() => useStore.setState({ saveStatus: "saved" }), 350);
+      timer = null;
+      performSave();
     }, 700);
   });
+  return () => {
+    unsubscribe();
+    window.removeEventListener("pagehide", onPageHide);
+    document.removeEventListener("visibilitychange", onVisibility);
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
 }
 
 /** Auto-snapshot local edits after a quiet period so version history captures them. */
