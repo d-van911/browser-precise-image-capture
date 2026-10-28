@@ -127,6 +127,12 @@ interface Store extends PersistedState {
   toggleFollow: (authorId: string) => void;
   setInterest: (topic: string, v: number) => void;
   setWeights: (w: Weights) => void;
+  /** Single-slider change: redistributes the remaining weight between the other two. */
+  setWeight: (key: keyof Weights, v: number) => void;
+
+  importDoc: (doc: DocumentModel) => string;
+  setSimAuto: (v: boolean) => void;
+
 
   log: (docId: string | null, kind: ActivityKind, actor: string, message: string, simulated?: boolean) => void;
 }
