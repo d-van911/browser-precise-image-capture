@@ -204,7 +204,9 @@ export const useStore = create<Store>((set, get) => {
     ...initial(0),
     hydrated: false,
     saveStatus: "saved",
+    saveError: null,
     simPaused: false,
+    simAuto: false,
     undo: {},
     redo: {},
     lastUndoPush: {},
@@ -212,7 +214,9 @@ export const useStore = create<Store>((set, get) => {
     hydrate: () => {
       const loaded = loadState(STORAGE_KEY, isPersisted);
       const base = loaded ?? initial(Date.now());
-      set({ ...base, hydrated: true, saveStatus: "saved" });
+      // Never trust persisted content blindly: validate and repair block structure.
+      const docs = base.docs.map((d) => ({ ...d, blocks: validateBlocks(d.blocks) ?? d.blocks.filter(() => false) }));
+      set({ ...base, docs, hydrated: true, saveStatus: "saved" });
     },
     resetDemo: () => {
       clearState(STORAGE_KEY);
@@ -220,6 +224,7 @@ export const useStore = create<Store>((set, get) => {
     },
     setTheme: (theme) => set({ theme, saveStatus: "unsaved" }),
     setWorkspace: (workspace) => set({ workspace, saveStatus: "unsaved" }),
+    retrySave: () => set({ saveError: null, saveStatus: "unsaved" }),
 
     log: (docId, kind, actor, message, simulated) =>
       set((s) => ({ activity: [{ id: newId("act"), docId, kind, actor, message, at: Date.now(), simulated }, ...s.activity].slice(0, 300) })),
