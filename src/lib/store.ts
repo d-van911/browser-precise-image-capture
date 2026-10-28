@@ -16,8 +16,13 @@ import { sampleCollaborators, CURRENT_USER } from "@/data/sampleCollaborators";
 import { mergeOperations, type MergeConflict } from "@/lib/collaboration/mergeEngine";
 import { OperationFactory, type Operation } from "@/lib/collaboration/operations";
 import { concurrentEdits, scriptedEdit } from "@/lib/collaboration/simulation";
-import { DEFAULT_WEIGHTS, type Weights } from "@/lib/recommendations/ranking";
+import { DEFAULT_WEIGHTS, redistributeWeights, type Weights } from "@/lib/recommendations/ranking";
 import { loadState, saveState, clearState, STORAGE_KEY } from "@/lib/storage/localStorage";
+import { sanitizeHtml } from "@/lib/sanitize";
+import { validateBlocks } from "@/lib/doc-io";
+import { newId } from "@/lib/store-ids";
+
+export { newId };
 
 export interface LiveMerge {
   id: string;
@@ -40,7 +45,7 @@ export interface FeedState {
   extraLikes: Record<string, number>;
 }
 
-export type SaveStatus = "saved" | "saving" | "unsaved";
+export type SaveStatus = "saved" | "saving" | "unsaved" | "error";
 
 interface PersistedState {
   docs: DocumentModel[];
@@ -59,7 +64,11 @@ interface PersistedState {
 interface Store extends PersistedState {
   hydrated: boolean;
   saveStatus: SaveStatus;
+  /** Set when the last storage write failed; the in-memory document is intact. */
+  saveError: string | null;
   simPaused: boolean;
+  /** Automatic collaborator simulation is opt-in and off by default. */
+  simAuto: boolean;
   undo: Record<string, Block[][]>;
   redo: Record<string, Block[][]>;
   lastUndoPush: Record<string, number>;
@@ -68,6 +77,7 @@ interface Store extends PersistedState {
   resetDemo: () => void;
   setTheme: (t: "light" | "dark") => void;
   setWorkspace: (w: string) => void;
+  retrySave: () => void;
 
   createDoc: () => string;
   renameDoc: (id: string, title: string) => void;
@@ -89,14 +99,18 @@ interface Store extends PersistedState {
   addComment: (docId: string, blockId: string | null, text: string) => void;
   replyComment: (threadId: string, text: string) => void;
   setCommentResolved: (threadId: string, resolved: boolean) => void;
+  editComment: (threadId: string, text: string) => boolean;
+  deleteComment: (threadId: string) => void;
 
-  addSuggestion: (s: Omit<Suggestion, "id" | "createdAt">) => void;
+  addSuggestion: (s: Omit<Suggestion, "id" | "createdAt" | "status">) => void;
   updateSuggestion: (id: string, proposed: string) => void;
-  acceptSuggestion: (id: string) => void;
+  acceptSuggestion: (id: string) => boolean;
   rejectSuggestion: (id: string) => void;
   acceptAll: (docId: string) => void;
   rejectAll: (docId: string) => void;
   simulateSuggestion: (docId: string) => void;
+
+  tableOp: (docId: string, blockId: string, action: "row-above" | "row-below" | "row-delete" | "col-left" | "col-right" | "col-delete", row: number, col: number) => boolean;
 
   setCollaborator: (id: string, patch: Partial<Collaborator>) => void;
   toggleJoin: (id: string, docId: string | null) => void;
