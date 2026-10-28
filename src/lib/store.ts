@@ -547,28 +547,60 @@ function opVerb(op: Operation) {
   }
 }
 
-/** Persistence: debounced write of persisted slices; drives the save indicator. */
+/** Persistence: debounced write of persisted slices; drives the save indicator honestly. */
 let timer: ReturnType<typeof setTimeout> | null = null;
 let autoSnapTimer: ReturnType<typeof setTimeout> | null = null;
+
+function performSave() {
+  useStore.setState({ saveStatus: "saving" });
+  const st = useStore.getState();
+  const data: PersistedState = {
+    docs: st.docs, comments: st.comments, suggestions: st.suggestions, snapshots: st.snapshots, activity: st.activity,
+    collaborators: st.collaborators, liveMerges: st.liveMerges, feed: st.feed, workspace: st.workspace, theme: st.theme, simStep: st.simStep,
+  };
+  const ok = saveState(STORAGE_KEY, data);
+  if (ok) {
+    setTimeout(() => {
+      if (useStore.getState().saveStatus === "saving") useStore.setState({ saveStatus: "saved" });
+    }, 250);
+  } else {
+    // Never report success after a failed write. In-memory content is untouched.
+    useStore.setState({ saveStatus: "error", saveError: "Saving to this browser failed — storage may be full or blocked. Your edits are still here." });
+  }
+}
+
+/** Write immediately if a debounced save is still pending (navigation / tab close). */
+function flushPendingSave() {
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+  if (useStore.getState().saveStatus === "unsaved") performSave();
+}
+
 export function startPersistence() {
-  return useStore.subscribe((s, prev) => {
+  const onPageHide = () => flushPendingSave();
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") flushPendingSave();
+  };
+  window.addEventListener("pagehide", onPageHide);
+  document.addEventListener("visibilitychange", onVisibility);
+  const unsubscribe = useStore.subscribe((s) => {
     if (!s.hydrated) return;
-    if (s.saveStatus === "unsaved" && prev.saveStatus !== "unsaved") {
-      // ok
-    }
     if (s.saveStatus !== "unsaved") return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
-      useStore.setState({ saveStatus: "saving" });
-      const st = useStore.getState();
-      const data: PersistedState = {
-        docs: st.docs, comments: st.comments, suggestions: st.suggestions, snapshots: st.snapshots, activity: st.activity,
-        collaborators: st.collaborators, liveMerges: st.liveMerges, feed: st.feed, workspace: st.workspace, theme: st.theme, simStep: st.simStep,
-      };
-      saveState(STORAGE_KEY, data);
-      setTimeout(() => useStore.setState({ saveStatus: "saved" }), 350);
+      timer = null;
+      performSave();
     }, 700);
   });
+  return () => {
+    unsubscribe();
+    window.removeEventListener("pagehide", onPageHide);
+    document.removeEventListener("visibilitychange", onVisibility);
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
 }
 
 /** Auto-snapshot local edits after a quiet period so version history captures them. */
