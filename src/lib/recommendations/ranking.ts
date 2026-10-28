@@ -39,6 +39,21 @@ export interface ScoreBreakdown {
 
 export const DEFAULT_WEIGHTS: Weights = { recency: 0.35, engagement: 0.3, affinity: 0.35 };
 export const HALF_LIFE_HOURS = 24;
+const WEIGHT_KEYS = ["recency", "engagement", "affinity"] as const;
+
+/**
+ * Single-slider weight model: moving one slider redistributes the remaining
+ * weight proportionally between the other two signals, so the three weights
+ * always total 1. Handles the all-zero case without division by zero.
+ */
+export function redistributeWeights(w: Weights, key: keyof Weights, value: number): Weights {
+  const v = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+  const [a, b] = WEIGHT_KEYS.filter((k) => k !== key);
+  const restSum = w[a] + w[b];
+  const remaining = 1 - v;
+  const share = restSum > 0 ? remaining * (w[a] / restSum) : remaining / 2;
+  return { ...w, [key]: v, [a]: share, [b]: remaining - share } as Weights;
+}
 
 export function normalizeWeights(w: Weights): Weights {
   const sum = w.recency + w.engagement + w.affinity;

@@ -86,6 +86,10 @@ export interface Suggestion {
   proposedType?: BlockType;
   author: string;
   createdAt: number;
+  /** Review decisions keep history; the pending queue only shows pending items. */
+  status?: "pending" | "accepted" | "rejected";
+  decidedAt?: number;
+  decidedBy?: string;
 }
 
 export type SnapshotKind = "edit" | "suggestion" | "merge" | "restore" | "manual";
