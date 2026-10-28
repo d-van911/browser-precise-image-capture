@@ -298,6 +298,38 @@ export const useStore = create<Store>((set, get) => {
       pushUndo(docId);
       mutateDoc(docId, (d) => ({ ...d, clock: d.clock + 1, updatedAt: Date.now(), blocks: d.blocks.map((b) => (b.id === blockId ? { ...b, deleted: true } : b)) }));
     },
+    tableOp: (docId, blockId, action, row, col) => {
+      const doc = get().docs.find((d) => d.id === docId);
+      const block = doc?.blocks.find((b) => b.id === blockId);
+      const rows = block?.rows;
+      if (!rows || !rows.length || !rows[0]?.length) return false;
+      const width = Math.max(...rows.map((r) => r.length));
+      const widthOf = (r: string[]) => (r.length < width ? [...r, ...Array(width - r.length).fill("")] : r);
+      let next: string[][] | null = null;
+      if (action === "row-above" || action === "row-below") {
+        if (row < 0 || row >= rows.length) return false;
+        next = [...rows];
+        next.splice(action === "row-above" ? row : row + 1, 0, Array(width).fill(""));
+      } else if (action === "row-delete") {
+        if (rows.length <= 1 || row < 0 || row >= rows.length) return false; // keep at least one row
+        next = rows.filter((_, i) => i !== row);
+      } else if (action === "col-left" || action === "col-right") {
+        if (col < 0 || col >= width) return false;
+        next = rows.map((r) => {
+          const w = widthOf(r);
+          const out = [...w];
+          out.splice(action === "col-left" ? col : col + 1, 0, "");
+          return out;
+        });
+      } else {
+        if (width <= 1 || col < 0 || col >= width) return false; // keep at least one column
+        next = rows.map((r) => widthOf(r).filter((_, i) => i !== col));
+      }
+      pushUndo(docId);
+      mutateDoc(docId, (d) => ({ ...d, clock: d.clock + 1, updatedAt: Date.now(), blocks: d.blocks.map((b) => (b.id === blockId ? { ...b, rows: next! } : b)) }));
+      get().log(docId, "edit", CURRENT_USER.name, `updated a table (${action.replace("row-", "row ").replace("col-", "column ")})`);
+      return true;
+    },
     undoDoc: (docId) => {
       const s = get();
       const stack = s.undo[docId] ?? [];
@@ -396,8 +428,8 @@ export const useStore = create<Store>((set, get) => {
       set((s) => ({ suggestions: s.suggestions.map((x) => (x.id === id ? { ...x, status: "rejected", decidedAt: Date.now(), decidedBy: CURRENT_USER.name } : x)), saveStatus: "unsaved" }));
       get().log(sg.docId, "suggestion", CURRENT_USER.name, `rejected ${sg.author}'s suggestion`);
     },
-    acceptAll: (docId) => get().suggestions.filter((s) => s.docId === docId).forEach((s) => get().acceptSuggestion(s.id)),
-    rejectAll: (docId) => get().suggestions.filter((s) => s.docId === docId).forEach((s) => get().rejectSuggestion(s.id)),
+    acceptAll: (docId) => get().suggestions.filter((s) => s.docId === docId && (!s.status || s.status === "pending")).forEach((s) => get().acceptSuggestion(s.id)),
+    rejectAll: (docId) => get().suggestions.filter((s) => s.docId === docId && (!s.status || s.status === "pending")).forEach((s) => get().rejectSuggestion(s.id)),
     simulateSuggestion: (docId) => {
       const s = get();
       const doc = s.docs.find((d) => d.id === docId);
@@ -487,6 +519,15 @@ export const useStore = create<Store>((set, get) => {
     toggleFollow: (authorId) => set((s) => ({ feed: { ...s.feed, following: toggle(s.feed.following, authorId) }, saveStatus: "unsaved" })),
     setInterest: (topic, v) => set((s) => ({ feed: { ...s.feed, interests: { ...s.feed.interests, [topic]: v } }, saveStatus: "unsaved" })),
     setWeights: (weights) => set((s) => ({ feed: { ...s.feed, weights }, saveStatus: "unsaved" })),
+    setWeight: (key, v) => set((s) => ({ feed: { ...s.feed, weights: redistributeWeights(s.feed.weights, key, v) }, saveStatus: "unsaved" })),
+
+    importDoc: (doc) => {
+      set((s) => ({ docs: [doc, ...s.docs], saveStatus: "unsaved" }));
+      snapshot(doc.id, "Imported document", "manual", CURRENT_USER.name);
+      get().log(doc.id, "edit", CURRENT_USER.name, `imported "${doc.title}" from a JSON file`);
+      return doc.id;
+    },
+    setSimAuto: (simAuto) => set({ simAuto, simPaused: simAuto ? get().simPaused : false }),
   };
 });
 
