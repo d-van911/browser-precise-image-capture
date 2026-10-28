@@ -137,8 +137,6 @@ interface Store extends PersistedState {
   log: (docId: string | null, kind: ActivityKind, actor: string, message: string, simulated?: boolean) => void;
 }
 
-let uid = 0;
-export const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(++uid).toString(36)}`;
 
 const defaultFeed = (): FeedState => ({
   liked: [],
