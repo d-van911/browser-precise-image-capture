@@ -345,35 +345,56 @@ export const useStore = create<Store>((set, get) => {
       set((s) => ({ comments: s.comments.map((c) => (c.id === threadId ? { ...c, resolved } : c)), saveStatus: "unsaved" }));
       if (t) get().log(t.docId, "comment", CURRENT_USER.name, `${resolved ? "resolved" : "reopened"} a comment thread`);
     },
+    editComment: (threadId, text) => {
+      const t = get().comments.find((c) => c.id === threadId);
+      if (!t || t.author !== CURRENT_USER.name) return false;
+      set((s) => ({ comments: s.comments.map((c) => (c.id === threadId ? { ...c, text } : c)), saveStatus: "unsaved" }));
+      get().log(t.docId, "comment", CURRENT_USER.name, "edited their comment");
+      return true;
+    },
+    deleteComment: (threadId) => {
+      const t = get().comments.find((c) => c.id === threadId);
+      if (!t || t.author !== CURRENT_USER.name) return;
+      set((s) => ({ comments: s.comments.filter((c) => c.id !== threadId), saveStatus: "unsaved" }));
+      get().log(t.docId, "comment", CURRENT_USER.name, "deleted their comment");
+    },
 
     addSuggestion: (sg) => {
-      set((s) => ({ suggestions: [...s.suggestions, { ...sg, id: newId("sg"), createdAt: Date.now() }], saveStatus: "unsaved" }));
+      set((s) => ({ suggestions: [...s.suggestions, { ...sg, id: newId("sg"), createdAt: Date.now(), status: "pending" }], saveStatus: "unsaved" }));
       get().log(sg.docId, "suggestion", sg.author, `suggested ${sg.kind === "replace" ? "an edit" : sg.kind === "insert" ? "a new block" : "a deletion"}`, sg.author !== CURRENT_USER.name);
     },
-    updateSuggestion: (id, proposed) => set((s) => ({ suggestions: s.suggestions.map((x) => (x.id === id ? { ...x, proposed } : x)), saveStatus: "unsaved" })),
+    updateSuggestion: (id, proposed) => set((s) => ({ suggestions: s.suggestions.map((x) => (x.id === id && (!x.status || x.status === "pending") ? { ...x, proposed } : x)), saveStatus: "unsaved" })),
     acceptSuggestion: (id) => {
       const sg = get().suggestions.find((x) => x.id === id);
-      if (!sg) return;
-      pushUndo(sg.docId);
-      mutateDoc(sg.docId, (d) => {
-        let blocks = d.blocks;
-        if (sg.kind === "replace") blocks = blocks.map((b) => (b.id === sg.blockId ? { ...b, text: sg.proposed } : b));
-        if (sg.kind === "delete") blocks = blocks.map((b) => (b.id === sg.blockId ? { ...b, deleted: true } : b));
-        if (sg.kind === "insert") {
-          blocks = [...blocks];
-          const idx = sg.afterId ? blocks.findIndex((b) => b.id === sg.afterId) : -1;
-          blocks.splice(idx + 1, 0, { id: sg.blockId, type: sg.proposedType ?? "p", text: sg.proposed });
-        }
-        return { ...d, blocks, clock: d.clock + 1, updatedAt: Date.now() };
-      });
-      set((s) => ({ suggestions: s.suggestions.filter((x) => x.id !== id) }));
+      // Guard against duplicate acceptance: a decided suggestion can never apply again.
+      if (!sg || (sg.status && sg.status !== "pending")) return false;
+      const doc = get().docs.find((d) => d.id === sg.docId);
+      if (!doc) return false;
+      const f = new OperationFactory("me", doc.clock);
+      const ops: Operation[] = [];
+      if (sg.kind === "replace") {
+        if (!doc.blocks.some((b) => b.id === sg.blockId)) return false;
+        ops.push(f.updateBlock(sg.blockId, sg.proposed));
+      } else if (sg.kind === "delete") {
+        if (!doc.blocks.some((b) => b.id === sg.blockId)) return false;
+        ops.push(f.deleteBlock(sg.blockId));
+      } else {
+        const newIdB = doc.blocks.some((b) => b.id === sg.blockId) ? newId("b") : sg.blockId;
+        ops.push(f.insertBlock(sg.afterId ?? null, { id: newIdB, type: sg.proposedType ?? "p", text: sg.proposed }));
+      }
+      // Route through the merge engine so operation history, versions and activity stay consistent.
+      const lm = get().applyRemoteOps(sg.docId, ops, `Accepted suggestion from ${sg.author}`, false);
+      if (!lm) return false;
+      set((s) => ({ suggestions: s.suggestions.map((x) => (x.id === id ? { ...x, status: "accepted", decidedAt: Date.now(), decidedBy: CURRENT_USER.name } : x)) }));
       snapshot(sg.docId, `Accepted suggestion from ${sg.author}`, "suggestion", CURRENT_USER.name);
       get().log(sg.docId, "suggestion", CURRENT_USER.name, `accepted ${sg.author}'s suggestion`);
+      return true;
     },
     rejectSuggestion: (id) => {
       const sg = get().suggestions.find((x) => x.id === id);
-      set((s) => ({ suggestions: s.suggestions.filter((x) => x.id !== id), saveStatus: "unsaved" }));
-      if (sg) get().log(sg.docId, "suggestion", CURRENT_USER.name, `rejected ${sg.author}'s suggestion`);
+      if (!sg || (sg.status && sg.status !== "pending")) return;
+      set((s) => ({ suggestions: s.suggestions.map((x) => (x.id === id ? { ...x, status: "rejected", decidedAt: Date.now(), decidedBy: CURRENT_USER.name } : x)), saveStatus: "unsaved" }));
+      get().log(sg.docId, "suggestion", CURRENT_USER.name, `rejected ${sg.author}'s suggestion`);
     },
     acceptAll: (docId) => get().suggestions.filter((s) => s.docId === docId).forEach((s) => get().acceptSuggestion(s.id)),
     rejectAll: (docId) => get().suggestions.filter((s) => s.docId === docId).forEach((s) => get().rejectSuggestion(s.id)),
