@@ -272,18 +272,20 @@ export const useStore = create<Store>((set, get) => {
 
     updateBlock: (docId, blockId, patch, coalesce = true) => {
       pushUndo(docId, coalesce);
+      // Single choke point for block HTML: sanitize before it ever enters the model.
+      const safe = patch.text !== undefined ? { ...patch, text: sanitizeHtml(patch.text) } : patch;
       mutateDoc(docId, (d) => ({
         ...d,
         clock: d.clock + 1,
         updatedAt: Date.now(),
-        blocks: d.blocks.map((b) => (b.id === blockId ? { ...b, ...patch } : b)),
-        title: d.blocks[0]?.id === blockId && d.blocks[0].type === "h1" && patch.text !== undefined ? stripTags(patch.text) || "Untitled document" : d.title,
+        blocks: d.blocks.map((b) => (b.id === blockId ? { ...b, ...safe } : b)),
+        title: d.blocks[0]?.id === blockId && d.blocks[0].type === "h1" && safe.text !== undefined ? stripTags(safe.text) || "Untitled document" : d.title,
       }));
     },
     insertBlock: (docId, afterId, type, text = "") => {
       pushUndo(docId);
       const id = newId("b");
-      const block: Block = { id, type, text, ...(type === "table" ? { rows: [["Column 1", "Column 2"], ["", ""]] } : {}), ...(type === "check" ? { checked: false } : {}) };
+      const block: Block = { id, type, text: sanitizeHtml(text), ...(type === "table" ? { rows: [["Column 1", "Column 2"], ["", ""]] } : {}), ...(type === "check" ? { checked: false } : {}) };
       mutateDoc(docId, (d) => {
         const blocks = [...d.blocks];
         const idx = afterId ? blocks.findIndex((b) => b.id === afterId) : -1;
@@ -321,8 +323,13 @@ export const useStore = create<Store>((set, get) => {
     restoreSnapshot: (snapId) => {
       const snap = get().snapshots.find((s) => s.id === snapId);
       if (!snap) return;
+      const blocks = validateBlocks(snap.blocks);
+      if (!blocks) {
+        get().log(snap.docId, "system", "CollabSpace", `version ${snap.version} is damaged and could not be restored`);
+        return;
+      }
       pushUndo(snap.docId);
-      mutateDoc(snap.docId, (d) => ({ ...d, blocks: clone(snap.blocks), title: snap.title, clock: d.clock + 1, updatedAt: Date.now() }));
+      mutateDoc(snap.docId, (d) => ({ ...d, blocks: clone(blocks), title: snap.title, clock: d.clock + 1, updatedAt: Date.now() }));
       snapshot(snap.docId, `Restored version ${snap.version}`, "restore", CURRENT_USER.name);
       get().log(snap.docId, "restore", CURRENT_USER.name, `restored version ${snap.version}`);
     },
