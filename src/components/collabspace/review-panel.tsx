@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Check, X, MessageSquare, Users, History, Sparkles, Play, Pause, GitMerge, Send, RotateCcw, Pencil, Trash2, Crosshair, ExternalLink } from 'lucide-react';
+import { Check, X, MessageSquare, Users, History, Sparkles, Play, Pause, GitMerge, Send, RotateCcw, Pencil, Trash2, Crosshair, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useStore, CURRENT_USER } from '@/lib/store-bridge';
+import { useStore, newId } from '@/lib/store';
+import { CURRENT_USER } from '@/data/sampleCollaborators';
 import { stripHtml } from '@/lib/collaboration/operations';
 import { Avatar } from './workspace';
 export type Panel='comments'|'presence'|'history'|'suggestions';
